@@ -43,6 +43,12 @@ var RB = (function () {
   var HOP_STEER = 0.2;          // turn rate × grip while hopping, so steering to pick the drift's side barely turns the car
   var DRIFT_TURN = 0.42, DRIFT_WIDE = 0; // drift turn rate × grip steering in, and with the stick fully against the drift (0: a straight line)
   var DRIFT_FLIP = 0.7;         // holding the stick fully against a drift this long (s) flips it to the other side, keeping its charge (S-bends)
+  // steering help for little drivers (s.assist, ASSIST). 1 Helper: the car follows the road while the stick is let go,
+  // and the help gives way as the player steers harder, but the stick can point the car at most ASSIST_ANGLE rad off
+  // the road's way, and within ASSIST_GUARD cells of ASSIST_EDGE the help steers back in. 2 Auto: the car always follows
+  // the road and steers round hazards; the stick only moves it across, up to ASSIST_SHIFT cells from where it is, never
+  // closer than ASSIST_EDGE to the edge. Neither touches the speed, drift or items.
+  var ASSIST = ['Off', 'Helper', 'Auto'], ASSIST_SHIFT = 3, ASSIST_EDGE = 1.2, ASSIST_GUARD = 1.2, ASSIST_ANGLE = 0.4;
   var STEER_RISE = 3.5, STEER_FALL = 16, DRIFT_RISE = 12; // on/off steering (inp.ease: keys, ◀ ▶) eases toward full lock per second (a tap is a nudge; DRIFT_RISE while drifting, where keys only set how tight), back faster
   // outside a drift the player's steer goes through a curve, STEER_LIN × s + (1 − STEER_LIN) × s³, so small stick
   // moves and key taps make small corrections while full lock keeps the authority hairpins need (aim is not curved)
@@ -702,7 +708,7 @@ var RB = (function () {
       var look = ai ? newCar(id).look : s.cars[s.car].look;
       if (ai) { look = JSON.parse(JSON.stringify(look)); look.paint = paints[Math.floor(R() * paints.length)]; }
       var car = { i: c, ai: ai, name: ai ? names[c - 1] : kidName(s), carId: id, look: look,
-        stats: ai ? statsFor(id) : carStats(s, id), skill: ai ? W.skill[c - 1] : 1, lane: ai ? (R() * 2 - 1) * 1.6 : 0,
+        assist: ai ? 0 : s.assist || 0, stats: ai ? statsFor(id) : carStats(s, id), skill: ai ? W.skill[c - 1] : 1, lane: ai ? (R() * 2 - 1) * 1.6 : 0,
         x: 0, z: 0, h: 0, v: 0, y: 0, vy: 0, gy: 0, gvy: 0, air: false, s: 0, prog: 0, lap: 1, place: 0, done: false, finishT: 0,
         boostT: 0, slowT: 0, shieldT: 0, magnetT: 0, drift: 0, driftDir: 0, driftReady: false, slip: 0, slipDir: 0, hopT: 0, hopY: 0, trick: false, trickT: 0, fallT: 0, onRamp: -1,
         item: null, itemN: 0, rollT: 0, itemDelay: 0, coins: 0, inp: {}, prevDrift: false, prevItem: false, pad: -1, bumpT: 0, steerOut: 0, botSteer: 0,
@@ -840,6 +846,22 @@ var RB = (function () {
     return inp;
   }
 
+  // the player's steer with the steering help on (see ASSIST): the help aims along the road at the lane the car is in
+  function assistSteer(r, car, steer) {
+    var lim = Math.max(0, r.g.hw - ASSIST_EDGE), d = clamp(car.d || 0, -lim, lim), look = 3 + car.v * 0.35;
+    if (car.assist >= 2) return clamp(angDiff(aimAhead(r, car, look, dodge(r, car, clamp(d + steer * ASSIST_SHIFT, -lim, lim))), car.h) * 2.5, -1, 1);
+    var road = aimAhead(r, car, look, d), help = clamp(angDiff(road, car.h) * 2.5, -1, 1);
+    var out = clamp(steer + (1 - Math.abs(steer)) * help, -1, 1);
+    // the stick may turn the car at most ASSIST_ANGLE off the road's way; past that the help takes back over
+    var away = angDiff(car.h, road) * Math.sign(out);
+    if (away > ASSIST_ANGLE) out += (help - out) * Math.min(1, (away - ASSIST_ANGLE) / 0.2);
+    // near an edge (the last ASSIST_GUARD cells before ASSIST_EDGE) the help takes over and steers back in
+    var edge = clamp((Math.abs(car.d || 0) - lim + ASSIST_GUARD) / ASSIST_GUARD, 0, 1);
+    if (edge > 0) out += (clamp(angDiff(aimAhead(r, car, look, Math.sign(car.d) * Math.max(0, lim - ASSIST_GUARD)), car.h) * 2.5, -1, 1) - out) * edge;
+    return out;
+  }
+  function setAssist(s, n) { if (n !== (n | 0) || n < 0 || n >= ASSIST.length) return false; s.assist = n; return true; }
+
   function stepCar(r, car) {
     var g = r.g, st = car.stats, inp = car.ai ? aiInput(r, car) : (car.done ? { aim: aimAhead(r, car, 3 + car.v * 0.35, 0) } : car.inp);
     car.inp = inp;
@@ -879,7 +901,8 @@ var RB = (function () {
       steer = cur + clamp(want - cur, -sr * DT, sr * DT);
     }
     steer = clamp(steer, -1, 1);
-    car.steerOut = steer;
+    car.steerOut = steer; // the player's own steering (the keys ease from it); the help below is added after
+    if (car.assist && !car.ai && !car.done && !car.air && !aimed) steer = assistSteer(r, car, steer);
     var q = g.query(car.x, car.z, car.s);
     var surf = car.air ? 1 : surfaceSpeed(r, car, q.d);
     // drifting: a press on the ground hops at once, and the drift starts on landing if steering (drift held through a
@@ -1421,17 +1444,18 @@ var RB = (function () {
     LOOK_KEYS.forEach(function (k) { looks[k] = LOOKS[k].filter(function (o) { return o.cost === 0; }).map(function (o) { return o.id; }); });
     var cars = {}; cars[START_CAR] = newCar(START_CAR);
     return { v: VERSION, seed: seed | 0, coins: 0, parts: [0, 0, 0, 0, 0], owned: [START_CAR], car: START_CAR, cars: cars,
-      looks: looks, best: {}, bestT: {}, wins: {}, races: 0, world: 0, race: null, kid: newKid() };
+      looks: looks, best: {}, bestT: {}, wins: {}, races: 0, world: 0, race: null, kid: newKid(), assist: 0 };
   }
   function serialize(s) {
     return JSON.stringify({ v: VERSION, seed: s.seed, coins: s.coins, parts: s.parts, owned: s.owned, car: s.car, cars: s.cars,
-      looks: s.looks, best: s.best, bestT: s.bestT, wins: s.wins, races: s.races, world: s.world, kid: s.kid });
+      looks: s.looks, best: s.best, bestT: s.bestT, wins: s.wins, races: s.races, world: s.world, kid: s.kid, assist: s.assist || 0 });
   }
   function deserialize(raw) {
     var o; try { o = JSON.parse(raw); } catch (e) { return null; }
     if (!o || typeof o !== 'object' || o.v !== VERSION) return null;
     var s = newState(o.seed);
     ['coins', 'races', 'world'].forEach(function (k) { if (typeof o[k] === 'number') s[k] = o[k]; });
+    setAssist(s, o.assist);
     if (Array.isArray(o.parts)) for (var i = 0; i < 5; i++) s.parts[i] = +o.parts[i] || 0;
     if (Array.isArray(o.owned)) s.owned = o.owned.filter(function (id) { return CARS[id]; });
     if (s.owned.indexOf(START_CAR) < 0) s.owned.unshift(START_CAR);
@@ -1458,7 +1482,7 @@ var RB = (function () {
     BRIDGE_CLEAR: BRIDGE_CLEAR, EDGE: EDGE, onBridge: onBridge,
     rng: rng, angDiff: angDiff, clamp: clamp, track: track, pointAt: pointAt, groundAt: groundAt, slopeAt: slopeAt, headingAt: headingAt, lookOpt: lookOpt,
     rollItem: rollItem, hazardAt: hazardAt, HAZ: HAZ, envOf: envOf, carStats: carStats, statsFor: statsFor, startRace: startRace, input: input, stepRace: stepRace,
-    surfaceSpeed: surfaceSpeed, hit: hit, botInput: botInput, finishRace: finishRace, trackUnlocked: trackUnlocked, PODIUM: PODIUM, podium: podium, hasStar: hasStar, starCount: starCount,
+    surfaceSpeed: surfaceSpeed, hit: hit, botInput: botInput, ASSIST: ASSIST, setAssist: setAssist, finishRace: finishRace, trackUnlocked: trackUnlocked, PODIUM: PODIUM, podium: podium, hasStar: hasStar, starCount: starCount,
     worldUnlocked: worldUnlocked, canAfford: canAfford, upgradeCost: upgradeCost, buyUpgrade: buyUpgrade, buyCar: buyCar,
     selectCar: selectCar, carUnlocked: carUnlocked, carLockReason: carLockReason, buyLook: buyLook, equip: equip, newState: newState, serialize: serialize, deserialize: deserialize,
     newHub: newHub, hubStep: hubStep, hubWalkTo: hubWalkTo, hubStation: hubStation, hubOpen: hubOpen, hubCell: hubCell,
