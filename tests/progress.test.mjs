@@ -113,3 +113,61 @@ test('wins per track are saved; an old save without them loads and pays no bonus
   assert.equal(fakeFinish(old, W1[1]).firstWin, true, 'a track never won still pays');
   assert.equal(JSON.parse(R.serialize(old)).v, 1, 'format stays version 1');
 });
+
+test('any top-3 finish opens the next track; 4th does not', () => {
+  const W1 = R.WORLDS[0].tracks;
+  for (const place of [1, 2, 3]) {
+    const s = R.newState(1);
+    assert.equal(R.trackUnlocked(s, W1[1]), false);
+    const res = fakeFinish(s, W1[0], place);
+    assert.equal(R.trackUnlocked(s, W1[1]), true, 'place ' + place);
+    assert.ok(res.unlocked.includes(R.TRACKS[W1[1]].name), JSON.stringify(res.unlocked));
+    assert.equal(res.next, W1[1], 'the result names the track it opened');
+  }
+  const s = R.newState(1), res = fakeFinish(s, W1[0], 4);
+  assert.equal(R.trackUnlocked(s, W1[1]), false, '4th keeps it shut');
+  assert.equal(res.next, null);
+  assert.equal(fakeFinish(s, W1[0], 2).next, W1[1]);
+  assert.equal(fakeFinish(s, W1[0], 1).next, null, 'already open: nothing new to go to');
+});
+
+test('a podium on all three tracks of a world opens the next world, and its first track is next', () => {
+  const W1 = R.WORLDS[0].tracks, W2 = R.WORLDS[1].tracks, s = R.newState(1);
+  fakeFinish(s, W1[0], 3); fakeFinish(s, W1[1], 2);
+  assert.equal(R.worldUnlocked(s, 1), false);
+  const res = fakeFinish(s, W1[2], 3);
+  assert.equal(R.worldUnlocked(s, 1), true);
+  assert.equal(R.trackUnlocked(s, W2[0]), true);
+  assert.ok(res.unlocked.includes(R.WORLDS[1].name));
+  assert.equal(res.next, W2[0]);
+  assert.equal(R.exchangeTop(s), 1, 'the exchange follows the opened world');
+});
+
+test('1st place earns a track its star; old saves keep their wins as stars', () => {
+  const W1 = R.WORLDS[0].tracks, s = R.newState(1);
+  let res = fakeFinish(s, W1[0], 2);
+  assert.equal(R.hasStar(s, W1[0]), false); assert.equal(res.star, false); assert.equal(res.newStar, false);
+  res = fakeFinish(s, W1[0], 1);
+  assert.equal(R.hasStar(s, W1[0]), true); assert.equal(res.star, true); assert.equal(res.newStar, true);
+  res = fakeFinish(s, W1[0], 1);
+  assert.equal(res.star, true); assert.equal(res.newStar, false, 'the star is earned once');
+  res = fakeFinish(s, W1[0], 3);
+  assert.equal(R.hasStar(s, W1[0]), true, 'a later 3rd keeps the star');
+  assert.deepEqual([...R.starCount(s)], [1, R.WORLDS.reduce((n, w) => n + w.tracks.length, 0)]);
+  // a save from before: best places only
+  const old = R.newState(1); old.best[W1[0]] = 1; old.best[W1[1]] = 2;
+  const back = R.deserialize(R.serialize(old));
+  assert.equal(R.hasStar(back, W1[0]), true);
+  assert.equal(R.hasStar(back, W1[1]), false);
+  assert.equal(R.trackUnlocked(back, W1[2]), true, 'a 2nd place in an old save opens the next track now');
+});
+
+test('cars that open by winning tracks still need 1st there', () => {
+  const id = Object.keys(R.CARS).find(k => R.CARS[k].unlock);
+  const need = R.CARS[id].unlock, s = R.newState(1);
+  for (const t of need) fakeFinish(s, t, 2);
+  assert.equal(R.carUnlocked(s, id), false, 'podiums are not enough');
+  assert.match(R.carLockReason(s, id), /^Win /);
+  for (const t of need) fakeFinish(s, t, 1);
+  assert.equal(R.carUnlocked(s, id), true);
+});

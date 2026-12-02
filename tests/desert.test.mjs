@@ -82,8 +82,8 @@ test('desert entry gate: a level-2 Pip wins a clean drive in 2-3 minutes; a stoc
     console.log(`  ${id}: level ${GATE_LEVEL} ${up.map(x => x.t.toFixed(0)).join('/')} s, wins ${wins}/4 by ${mean(up).toFixed(1)} s; stock wins ${stockWins}/4 by ${mean(stock).toFixed(1)} s`);
     assert.ok(wins >= 3, id + ' level-2 clean wins ' + wins);
     for (const x of up) assert.ok(x.t >= 120 && x.t <= 180, id + ' took ' + x.t);
-    assert.ok(mean(up) > mean(stock) + 5, id + ' upgrades should matter');
-    assert.ok(mean(stock) < 3, id + ' a stock Pip should not win easily: ' + mean(stock));
+    assert.ok(mean(up) > mean(stock) + 3.5, id + ' upgrades should matter'); // gaps to rivals still on the road are their real pace (AI_RUN); they were ~45% longer before
+    assert.ok(mean(stock) < 2, id + ' a stock Pip should not win easily: ' + mean(stock));
     for (const x of up.concat(stock)) assert.ok(x.maxStep < 2, id + ' progress jumped ' + x.maxStep);
   }
 });

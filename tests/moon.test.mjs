@@ -139,8 +139,8 @@ test('moon entry gate: a level-6 Pip wins a clean drive in 2-3 minutes; a level-
     console.log(`  ${id}: level ${GATE_LEVEL} ${up.map(x => x.t.toFixed(0)).join('/')} s, wins ${wins}/4 by ${mean(up).toFixed(1)} s; level ${GATE_LEVEL - 1} wins ${lowerWins}/4 by ${mean(lower).toFixed(1)} s; longest flight ${Math.max(...up.map(x => x.maxAir)).toFixed(1)} s`);
     assert.ok(wins >= 3, id + ' level-6 clean wins ' + wins);
     for (const x of up) assert.ok(x.t >= 120 && x.t <= 180, id + ' took ' + x.t);
-    assert.ok(mean(up) > mean(lower) + 4, id + ' upgrades should matter');
-    assert.ok(mean(lower) < 3, id + ' a level-5 Pip should not win easily: ' + mean(lower));
+    assert.ok(mean(up) > mean(lower) + 2.8, id + ' upgrades should matter'); // gaps to rivals still on the road are their real pace (AI_RUN); they were ~45% longer before
+    assert.ok(mean(lower) < 2, id + ' a level-5 Pip should not win easily: ' + mean(lower));
     for (const x of up.concat(lower)) assert.ok(x.maxStep < 2, id + ' progress jumped ' + x.maxStep);
     for (const x of up.concat(lower)) assert.equal(x.rivalFalls, 0, id + ' a rival fell into a chasm');
     margins.push(mean(up));

@@ -262,7 +262,7 @@
         if (e.type === 'boost' && c.i === 0 && e.from === 'trick') floater(c.x, gy + 1.6, c.z, 'Trick boost!', '#8fd8ff');
         if (e.type === 'boost' && c.i === 0 && e.from === 'glide') floater(c.x, gy + 1.6, c.z, 'Glide boost!', '#ffd23f');
         if (e.type === 'boost' && c.i === 0 && e.from === 'drift') floater(c.x, gy + 1.6, c.z, ['Drift boost!', 'Super drift!', 'Ultra drift!'][e.tier - 1], ['#8fd8ff', '#ff8a1c', '#ff7ae0'][e.tier - 1]);
-        if (e.type === 'box' || e.type === 'boxEmpty') {
+        if (e.type === 'box') { // a full-handed car bumps through a crate ('boxEmpty') and leaves it whole
           if (e.gold) { burst(c.x, gy + 0.8, c.z, ['#ffd23f', '#fff3b0', '#ffb547', '#ffffff'], 36, 4, 0.18, true); if (c.i === 0) floater(c.x, gy + 1.9, c.z, 'Treasure!', '#ffd23f'); }
           else burst(c.x, gy + 0.8, c.z, ['#ffd23f', '#c9853a', '#fff3b0'], 18, 3, 0.14, true);
         }
@@ -448,6 +448,8 @@
       st.mats.forEach(function (e) { var m = e[0], was = m.transparent; m.transparent = a < 1 || e[1]; m.opacity = e[2] * a; m.depthWrite = a >= 1; if (was !== m.transparent) m.needsUpdate = true; });
       st.alpha = a;
     }
+    // rivals nearer the camera than NEAR_HIDE cells (along its view) are hidden; they fade in over NEAR_FADE more
+    var NEAR_HIDE = 2.0, NEAR_FADE = 1.5;
     function poseCar(st, c, dt, camPos, camFwd, playerDepth, r) {
       var o = st.obj, ud = o.userData, ry = c.y + (c.hopY || 0), gy = c.gy || 0;
       if (c.fallT > 0) ry = Math.min(0, c.y);
@@ -475,10 +477,12 @@
       if (ud.shield) { ud.shield.visible = c.shieldT > 0; if (c.shieldT > 0) { var s = 1 + 0.04 * Math.sin(time * 8); ud.shield.scale.set(s, s, s); } }
       var boost = c.boostT > 0;
       (ud.lights.tail || []).forEach(function (m) { var mm = m.material || m; if (mm && mm.emissiveIntensity !== undefined) mm.emissiveIntensity = boost ? 3 : 0.6; });
-      // a rival between the camera and the player turns see-through
+      // a rival between the camera and the player turns see-through, fading out as it nears the camera; one at
+      // the camera or behind it (on the grid, or just passed) is not drawn, or it would fill the screen
       var depth = (c.x - camPos.x) * camFwd.x + (c.z - camPos.z) * camFwd.z, a = 1;
-      if (c.i !== 0 && depth < playerDepth - 0.4) a = 0.3;
+      if (c.i !== 0 && depth < playerDepth - 0.4) a = 0.3 * Math.max(0, Math.min(1, (depth - NEAR_HIDE) / NEAR_FADE));
       if (c.fallT > 0) a = Math.min(a, Math.max(0.15, c.fallT / 1.1));
+      if (a < 0.03) { o.visible = false; a = 0; }
       ghost(st, a);
       // hit: stars circling over the head
       if (c.slowT > 0) for (var i = 0; i < 3; i++) { var an = time * 5 + i * 2.1; instant.push({ x: c.x + Math.cos(an) * 0.5, y: ry + 1.25, z: c.z + Math.sin(an) * 0.5, col: '#ffd23f', size: 0.35, glow: true }); }
@@ -674,15 +678,17 @@
       octx.textAlign = 'center'; octx.textBaseline = 'bottom';
       r.cars.forEach(function (c) {
         if (c.i === 0) return;
-        var st = race && race.cars[c.i], t = project(raceCam, c.x, (c.gy || 0) + Math.max(0, c.y) + (st && st.obj.userData.height || 1.1) + 0.35, c.z); if (!t || t.d > 45 || c.fallT > 0) return;
+        var st = race && race.cars[c.i]; if (st && (!st.obj.visible || st.alpha < 0.5)) return; // no tag on a see-through car: from behind it lands on the player
+        var t = project(raceCam, c.x, (c.gy || 0) + Math.max(0, c.y) + (st && st.obj.userData.height || 1.1) + 0.35, c.z); if (!t || t.d > 45 || c.fallT > 0) return;
         var fs = Math.round(Math.max(10 * ovr, Math.min(22 * ovr, t.k * 0.3)));
         octx.font = '600 ' + fs + 'px Fredoka, sans-serif'; octx.lineWidth = 3 * ovr; octx.strokeStyle = '#000a';
         var label = c.place + ' ' + c.name; octx.strokeText(label, t.x, t.y); octx.fillStyle = '#fff7e8'; octx.fillText(label, t.x, t.y);
       });
-      // a held item floats in a bubble over the driver's head: the roulette spins in it, then the item bobs there
-      // until it is used (the player's is big; rivals' small, and only near)
+      // a rival's held item floats in a small bubble over its head (only near): the roulette spins in it, then the
+      // item bobs there until it is used. The player's item shows only in the HUD's slot
       r.cars.forEach(function (c) {
-        if (!c.item || c.fallT > 0) return;
+        if (!c.item || c.fallT > 0 || c.i === 0) return;
+        var stc = race && race.cars[c.i]; if (stc && !stc.obj.visible) return;
         var me = c.i === 0, st = race && race.cars[c.i], top = st && st.obj.userData.height || 1.1;
         var y = (c.gy || 0) + Math.max(0, c.y) + (c.hopY || 0) + top + (me ? 0.32 + Math.sin(time * 4) * 0.05 : 0.95);
         var t = project(raceCam, c.x, y, c.z); if (!t || (!me && t.d > 28)) return;
@@ -808,7 +814,14 @@
       octx.textAlign = 'center'; octx.textBaseline = 'middle';
       w.pads.forEach(function (pd) {
         var q = projectHub(pd.x, 1.5 + Math.sin(time * 3) * 0.1, pd.z); if (!q) return;
-        octx.font = Math.round(Math.max(18 * ovr, q.k * 0.65)) + 'px sans-serif'; octx.fillText(STATION_ICON[pd.station] || '', q.x, q.y);
+        var fs = Math.round(Math.max(18 * ovr, q.k * 0.65));
+        octx.font = fs + 'px sans-serif'; octx.fillText(STATION_ICON[pd.station] || '', q.x, q.y);
+        // the race signpost carries the stars won so far
+        if (pd.station === 'track' && D.starCount) {
+          var sc2 = D.starCount(S0), txt = '⭐ ' + sc2[0] + '/' + sc2[1], y2 = q.y + fs * 0.85;
+          octx.font = '700 ' + Math.round(fs * 0.5) + 'px Fredoka, sans-serif'; octx.lineWidth = 3 * ovr; octx.strokeStyle = '#000b';
+          octx.strokeText(txt, q.x, y2); octx.fillStyle = '#ffd23f'; octx.fillText(txt, q.x, y2);
+        }
       });
     }
     function projectHub(x, y, z) {
