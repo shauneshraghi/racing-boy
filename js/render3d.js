@@ -463,8 +463,9 @@
       st.pitchS += (want - st.pitchS) * Math.min(1, dt * 12);
       if (ud.body) { ud.body.rotation.x = ud.bike ? 0 : c.roll || 0; ud.body.rotation.z = (c.pitch || 0) + st.pitchS * 0.0; ud.body.position.y = -Math.max(0, c.dip || 0); }
       o.rotation.z = st.pitchS; o.rotation.order = 'YXZ';
-      // a motorbike leans into the turn (the car body's roll leans out of it), more in a drift
-      if (ud.bike) { st.lean = (st.lean || 0) + ((-(c.roll || 0) * 3.4 + (c.driftDir ? c.driftDir * 0.18 : 0)) - (st.lean || 0)) * Math.min(1, dt * 10); o.rotation.x = st.lean; }
+      // a motorbike leans into the turn (the car body's roll leans out of it), more in a drift as the rider steers into it
+      // (none while counter-steering, so a widened or flipping drift doesn't look pinned in)
+      if (ud.bike) { var into = c.driftDir ? Math.max(0, Math.min(1, (1 + (c.steerOut || 0) * c.driftDir) / 2)) : 0; st.lean = (st.lean || 0) + ((-(c.roll || 0) * 3.4 + (c.driftDir ? c.driftDir * 0.18 * into : 0)) - (st.lean || 0)) * Math.min(1, dt * 10); o.rotation.x = st.lean; }
       st.spin += (c.v || 0) * dt;
       (ud.wheels || []).forEach(function (w) {
         if (w.spin) { if (w._z0 === undefined) w._z0 = w.spin.rotation.z; w.spin.rotation.z = w._z0 + st.spin / (w.r || 0.25); }

@@ -41,7 +41,8 @@ var RB = (function () {
   var DRIFT_SLIDE = 0.06, SLIDE_RISE = 6; // outward slide speed × v at full slip, and how fast the slip builds and fades
   var HOP_T = 0.22, HOP_H = 0.35; // pressing drift on the ground hops; the drift starts on landing
   var HOP_STEER = 0.2;          // turn rate × grip while hopping, so steering to pick the drift's side barely turns the car
-  var DRIFT_TURN = 0.44, DRIFT_WIDE = 0.04; // drift turn rate × grip steering in, and with the stick fully against the drift
+  var DRIFT_TURN = 0.42, DRIFT_WIDE = 0; // drift turn rate × grip steering in, and with the stick fully against the drift (0: a straight line)
+  var DRIFT_FLIP = 0.7;         // holding the stick fully against a drift this long (s) flips it to the other side, keeping its charge (S-bends)
   var STEER_RISE = 3.5, STEER_FALL = 16, DRIFT_RISE = 12; // on/off steering (inp.ease: keys, ◀ ▶) eases toward full lock per second (a tap is a nudge; DRIFT_RISE while drifting, where keys only set how tight), back faster
   // outside a drift the player's steer goes through a curve, STEER_LIN × s + (1 − STEER_LIN) × s³, so small stick
   // moves and key taps make small corrections while full lock keeps the authority hairpins need (aim is not curved)
@@ -881,14 +882,19 @@ var RB = (function () {
     var q = g.query(car.x, car.z, car.s);
     var surf = car.air ? 1 : surfaceSpeed(r, car, q.d);
     // drifting: a press on the ground hops at once, and the drift starts on landing if steering (drift held through a
-    // ramp landing drifts too). A drift keeps the direction it starts in until drift is let go; steering into it
-    // charges the boost faster. The drift button never brakes.
+    // ramp landing drifts too). A drift keeps the direction it starts in until drift is let go, or until the stick is held
+    // fully against it for DRIFT_FLIP s, which flips it to the other side with its charge (a short counter-steer only
+    // widens it); steering into it charges the boost faster. The drift button never brakes.
     var steering = Math.abs(steer) >= 0.3;
     if (!drift) car.driftReady = false;
     if (driftPress && !car.air && !hopping && !car.driftDir && car.onRamp < 0) { car.hopT = HOP_T; car.hopY = 0; car.driftReady = true; ev(r, 'hop', car); }
     if (car.air && drift) car.driftReady = true;
     if (!car.air && !hopping && car.hopT <= 0 && drift && car.v > DRIFT_MIN_V && (car.driftDir || (car.driftReady && steering))) {
-      if (!car.driftDir) { car.driftDir = steer > 0 ? 1 : -1; car.drift = 0; car.driftReady = false; ev(r, 'drift', car); }
+      if (!car.driftDir) { car.driftDir = steer > 0 ? 1 : -1; car.drift = 0; car.flipT = 0; car.driftReady = false; ev(r, 'drift', car); }
+      else if (steer * car.driftDir <= -0.9) {
+        car.flipT = (car.flipT || 0) + DT;
+        if (car.flipT >= DRIFT_FLIP - 1e-9) { car.driftDir = -car.driftDir; car.flipT = 0; ev(r, 'drift', car); }
+      } else car.flipT = 0;
       car.drift += DT * (DRIFT_CHARGE_WIDE + (1 - DRIFT_CHARGE_WIDE) * (1 + steer * car.driftDir) / 2);
     } else if (car.driftDir) {
       var tier = 0; while (tier < DRIFT_TIERS.length && car.drift >= DRIFT_TIERS[tier]) tier++;
@@ -898,8 +904,9 @@ var RB = (function () {
       }
       car.driftDir = 0; car.drift = 0;
     }
-    if (car.driftDir) car.slipDir = car.driftDir;
-    car.slip = clamp((car.slip || 0) + (car.driftDir ? 1 : -1) * SLIDE_RISE * DT, 0, 1);
+    // the slide follows the drift's side; after a flip it fades out and builds again on the new side
+    if (car.driftDir && (!car.slip || !car.slipDir)) car.slipDir = car.driftDir;
+    car.slip = clamp((car.slip || 0) + (car.driftDir && car.slipDir === car.driftDir ? 1 : -1) * SLIDE_RISE * DT, 0, 1);
     if (car.air && driftPress && !car.trick) { car.trick = true; car.trickT = 0.45; ev(r, 'trick', car); }
     // speed
     var top = car.ai ? aiTop(r, car) : st.speed, v0 = car.v;

@@ -564,7 +564,7 @@ test('the drift button never brakes: a hop without steering is only a hop', () =
   assert.ok(Math.abs(a.cars[0].v - b.cars[0].v) < 1e-9, a.cars[0].v + ' vs ' + b.cars[0].v);
 });
 
-test('a drift keeps its direction while held and turns no harder than plain driving', () => {
+test('a drift keeps its direction through short counter-steers and turns no harder than plain driving', () => {
   const { r } = freshRace(W1[0]);
   r.phase = 'race';
   const p = r.cars[0]; p.v = 10;
@@ -607,9 +607,32 @@ test('a stock-car drift arc fits the world-1 bends: wide against, about a bend n
     return v / ((p.h - h0) * 60);
   };
   const wide = radius(-1), neutral = radius(0), tight = radius(1);
-  assert.ok(wide >= 60, 'against ' + wide);
-  assert.ok(neutral >= 15 && neutral <= 21, 'neutral ' + neutral);
-  assert.ok(tight <= 11, 'into ' + tight);
+  assert.ok(wide >= 500, 'against ' + wide); // full counter-steer holds a straight line
+  assert.ok(neutral >= 20 && neutral <= 25, 'neutral ' + neutral);
+  assert.ok(tight >= 10 && tight <= 12.5, 'into ' + tight);
+});
+
+test('holding full counter-steer flips a drift and keeps its charge; pulses do not', () => {
+  const { r, p, keep } = startDrift();
+  for (let i = 0; i < 60; i++) { keep(); R.input(r, { steer: 1, drift: true }); R.stepRace(r, 1 / 60); }
+  // pulsing the key against the drift (0.5 s on, 0.1 s off) never flips it
+  for (let k = 0; k < 4; k++) {
+    for (let i = 0; i < 30; i++) { keep(); R.input(r, { steer: -1, drift: true }); R.stepRace(r, 1 / 60); assert.equal(p.driftDir, 1); }
+    for (let i = 0; i < 6; i++) { keep(); R.input(r, { steer: 0, drift: true }); R.stepRace(r, 1 / 60); assert.equal(p.driftDir, 1); }
+  }
+  // holding it for 0.7 s flips the drift; the charge carries over and the drift sound plays again
+  const c0 = p.drift; r.events.length = 0;
+  let n = 0;
+  while (p.driftDir === 1 && n < 120) { keep(); R.input(r, { steer: -1, drift: true }); R.stepRace(r, 1 / 60); n++; }
+  assert.equal(p.driftDir, -1);
+  assert.ok(n >= 40 && n <= 44, 'flipped after ' + n + ' steps');
+  assert.ok(p.drift >= c0, 'charge ' + p.drift + ' kept from ' + c0);
+  assert.ok(r.events.some(e => e.type === 'drift' && e.car === 0), 'drift event on the flip');
+  assert.ok(!r.events.some(e => e.type === 'boost'), 'no boost paid on the flip');
+  // the same stick is now into the new drift: it turns left
+  for (let i = 0; i < 30; i++) { keep(); R.input(r, { steer: -1, drift: true }); R.stepRace(r, 1 / 60); }
+  const h0 = p.h; keep(); R.input(r, { steer: -1, drift: true }); R.stepRace(r, 1 / 60);
+  assert.ok(p.h < h0, 'turns with the new drift');
 });
 
 // start a right-hand drift on the start straight; keep() holds the car in place at a fixed speed, clear of the walls.
