@@ -170,8 +170,8 @@ test('volcano entry gate: a level-5 Pip wins a clean drive in 2-3 minutes; level
     assert.ok(wins >= 3, id + ' gate clean wins ' + wins);
     assert.equal(strongWins, 4, id + ' a stronger car wins every race');
     for (const x of up) assert.ok(x.t >= 120 && x.t <= 180, id + ' took ' + x.t);
-    assert.ok(mean(up) > mean(weak) + 5, id + ' upgrades should matter');
-    assert.ok(mean(weak) < 3, id + ' a level-3 Pip should not win easily: ' + mean(weak));
+    assert.ok(mean(up) > mean(weak) + 3.5, id + ' upgrades should matter'); // gaps to rivals still on the road are their real pace (AI_RUN); they were ~45% longer before
+    assert.ok(mean(weak) < 2, id + ' a level-3 Pip should not win easily: ' + mean(weak));
     for (const x of up.concat(strong, weak)) { assert.ok(x.maxStep < 2, id + ' progress jumped ' + x.maxStep); assert.equal(x.putbacks, 0, id + ' fell in the lava'); }
   }
 });

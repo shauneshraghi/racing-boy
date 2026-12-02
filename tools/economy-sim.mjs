@@ -1,4 +1,5 @@
-// Economy simulation: a player who races the tracks in order, mostly winning, and upgrades the starter car toward
+// Economy simulation: a player who races the tracks in order, mostly winning (any top-3 finish opens the next
+// track; while saving up it races for the stars it has not won), and upgrades the starter car toward
 // each world's entry gate (every upgrade at the gate level, capped per car). Counts the races to each gate and the
 // parts swaps (tradeParts) and coin exchanges (exchangeBuy) it needs on the way.
 //
@@ -87,10 +88,11 @@ function play(seed, allowSwap) {
     const stat = { races: 0, swaps: 0, exch: 0, exchParts: 0, coinsEarned: 0, partsEarned: new Array(NP).fill(0) };
     let farm = 0;
     for (;;) {
-      const open = W.tracks.filter(t => s.best[t] !== 1);
+      // tracks still to open the way past (a top-3 finish), then, while saving up, tracks still without their star
+      const open = W.tracks.filter(t => !R.podium(s, t)), starless = W.tracks.filter(t => !R.hasStar(s, t));
       if (!open.length && !nextKey(s, target)) break;
       if (stat.races >= MAX_RACES) { stat.stuck = true; break; }
-      const id = open.length ? open[0] : W.tracks[farm++ % W.tracks.length];
+      const id = open.length ? open[0] : starless.length ? starless[0] : W.tracks[farm++ % W.tracks.length];
       const r = R.startRace(s, id), p = r.cars[0];
       const x = roll();
       p.place = x < WIN ? 1 : x < WIN + (1 - WIN) * 0.65 ? 2 : 3;

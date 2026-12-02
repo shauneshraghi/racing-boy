@@ -41,7 +41,8 @@ var RB = (function () {
   var DRIFT_SLIDE = 0.06, SLIDE_RISE = 6; // outward slide speed × v at full slip, and how fast the slip builds and fades
   var HOP_T = 0.22, HOP_H = 0.35; // pressing drift on the ground hops; the drift starts on landing
   var HOP_STEER = 0.2;          // turn rate × grip while hopping, so steering to pick the drift's side barely turns the car
-  var DRIFT_TURN = 0.44, DRIFT_WIDE = 0.04; // drift turn rate × grip steering in, and with the stick fully against the drift
+  var DRIFT_TURN = 0.42, DRIFT_WIDE = 0; // drift turn rate × grip steering in, and with the stick fully against the drift (0: a straight line)
+  var DRIFT_FLIP = 0.7;         // holding the stick fully against a drift this long (s) flips it to the other side, keeping its charge (S-bends)
   var STEER_RISE = 3.5, STEER_FALL = 16, DRIFT_RISE = 12; // on/off steering (inp.ease: keys, ◀ ▶) eases toward full lock per second (a tap is a nudge; DRIFT_RISE while drifting, where keys only set how tight), back faster
   // outside a drift the player's steer goes through a curve, STEER_LIN × s + (1 − STEER_LIN) × s³, so small stick
   // moves and key taps make small corrections while full lock keeps the authority hairpins need (aim is not curved)
@@ -695,14 +696,14 @@ var RB = (function () {
     // rivals: names and cars picked by the race seed
     var names = RIVALS.slice(), carIds = Object.keys(CARS).filter(function (id) { return !CARS[id].unlock; }), paints = LOOKS.paint.map(function (p) { return p.id; });
     for (var i = names.length - 1; i > 0; i--) { var j = Math.floor(R() * (i + 1)), tmp = names[i]; names[i] = names[j]; names[j] = tmp; }
-    var gridOrder = [1, 2, 3, 0, 4, 5]; // grid slot of each car: the player starts fourth
+    var gridOrder = [1, 2, 3, 0, 4, 5]; // grid slot of each car (slot 0 is the front): the player starts 2nd, the balance tests' setting
     for (var c = 0; c < 6; c++) {
       var ai = c > 0, id = ai ? carIds[Math.floor(R() * carIds.length)] : s.car;
       var look = ai ? newCar(id).look : s.cars[s.car].look;
       if (ai) { look = JSON.parse(JSON.stringify(look)); look.paint = paints[Math.floor(R() * paints.length)]; }
       var car = { i: c, ai: ai, name: ai ? names[c - 1] : kidName(s), carId: id, look: look,
         stats: ai ? statsFor(id) : carStats(s, id), skill: ai ? W.skill[c - 1] : 1, lane: ai ? (R() * 2 - 1) * 1.6 : 0,
-        x: 0, z: 0, h: 0, v: 0, y: 0, vy: 0, gy: 0, gvy: 0, air: false, s: 0, prog: 0, lap: 1, place: c + 1, done: false, finishT: 0,
+        x: 0, z: 0, h: 0, v: 0, y: 0, vy: 0, gy: 0, gvy: 0, air: false, s: 0, prog: 0, lap: 1, place: 0, done: false, finishT: 0,
         boostT: 0, slowT: 0, shieldT: 0, magnetT: 0, drift: 0, driftDir: 0, driftReady: false, slip: 0, slipDir: 0, hopT: 0, hopY: 0, trick: false, trickT: 0, fallT: 0, onRamp: -1,
         item: null, itemN: 0, rollT: 0, itemDelay: 0, coins: 0, inp: {}, prevDrift: false, prevItem: false, pad: -1, bumpT: 0, steerOut: 0, botSteer: 0,
         vh: 0, yawV: 0, roll: 0, rollV: 0, pitch: 0, pitchV: 0, dip: 0, dipV: 0, wheel: 0 };
@@ -712,6 +713,7 @@ var RB = (function () {
       r.cars.push(car);
     }
     if (opts.noAI) r.cars.length = 1;
+    updateOrder(r); // places from the grid, so the countdown shows the player's real place
     s.race = r;
     return r;
   }
@@ -881,14 +883,19 @@ var RB = (function () {
     var q = g.query(car.x, car.z, car.s);
     var surf = car.air ? 1 : surfaceSpeed(r, car, q.d);
     // drifting: a press on the ground hops at once, and the drift starts on landing if steering (drift held through a
-    // ramp landing drifts too). A drift keeps the direction it starts in until drift is let go; steering into it
-    // charges the boost faster. The drift button never brakes.
+    // ramp landing drifts too). A drift keeps the direction it starts in until drift is let go, or until the stick is held
+    // fully against it for DRIFT_FLIP s, which flips it to the other side with its charge (a short counter-steer only
+    // widens it); steering into it charges the boost faster. The drift button never brakes.
     var steering = Math.abs(steer) >= 0.3;
     if (!drift) car.driftReady = false;
     if (driftPress && !car.air && !hopping && !car.driftDir && car.onRamp < 0) { car.hopT = HOP_T; car.hopY = 0; car.driftReady = true; ev(r, 'hop', car); }
     if (car.air && drift) car.driftReady = true;
     if (!car.air && !hopping && car.hopT <= 0 && drift && car.v > DRIFT_MIN_V && (car.driftDir || (car.driftReady && steering))) {
-      if (!car.driftDir) { car.driftDir = steer > 0 ? 1 : -1; car.drift = 0; car.driftReady = false; ev(r, 'drift', car); }
+      if (!car.driftDir) { car.driftDir = steer > 0 ? 1 : -1; car.drift = 0; car.flipT = 0; car.driftReady = false; ev(r, 'drift', car); }
+      else if (steer * car.driftDir <= -0.9) {
+        car.flipT = (car.flipT || 0) + DT;
+        if (car.flipT >= DRIFT_FLIP - 1e-9) { car.driftDir = -car.driftDir; car.flipT = 0; ev(r, 'drift', car); }
+      } else car.flipT = 0;
       car.drift += DT * (DRIFT_CHARGE_WIDE + (1 - DRIFT_CHARGE_WIDE) * (1 + steer * car.driftDir) / 2);
     } else if (car.driftDir) {
       var tier = 0; while (tier < DRIFT_TIERS.length && car.drift >= DRIFT_TIERS[tier]) tier++;
@@ -898,8 +905,9 @@ var RB = (function () {
       }
       car.driftDir = 0; car.drift = 0;
     }
-    if (car.driftDir) car.slipDir = car.driftDir;
-    car.slip = clamp((car.slip || 0) + (car.driftDir ? 1 : -1) * SLIDE_RISE * DT, 0, 1);
+    // the slide follows the drift's side; after a flip it fades out and builds again on the new side
+    if (car.driftDir && (!car.slip || !car.slipDir)) car.slipDir = car.driftDir;
+    car.slip = clamp((car.slip || 0) + (car.driftDir && car.slipDir === car.driftDir ? 1 : -1) * SLIDE_RISE * DT, 0, 1);
     if (car.air && driftPress && !car.trick) { car.trick = true; car.trickT = 0.45; ev(r, 'trick', car); }
     // speed
     var top = car.ai ? aiTop(r, car) : st.speed, v0 = car.v;
@@ -1003,22 +1011,24 @@ var RB = (function () {
       }
       car.pad = onPad;
     }
-    // item boxes
+    // item boxes: a car that takes an item uses the crate up (a chest also pays the player its coins); a car that
+    // already holds one passes through and leaves it for the others, with one 'boxEmpty' bump per pass
+    var touching = -1;
     for (var bi = 0; bi < g.boxes.length; bi++) {
       var bx = g.boxes[bi], bs = r.boxes[bi];
       if (bs.t > 0 || car.y > 1.2 || Math.abs(car.gy - groundAt(g, bx.s)) > 2) continue;
       if ((car.x - bx.x) * (car.x - bx.x) + (car.z - bx.z) * (car.z - bx.z) < BOX_R * BOX_R) {
+        if (car.item) { touching = bi; if (car.boxBump !== bi) ev(r, 'boxEmpty', car, { gold: !!bx.gold }); continue; }
         bs.t = bx.gold ? CHEST_RESPAWN : BOX_RESPAWN;
-        if (!car.item) {
-          car.item = rollItem(r.rng, car.place, r.cars.length, st.perk === 'luck', bx.gold);
-          car.itemN = ITEMS[car.item].n || 0;
-          car.rollT = ROLL_T; car.itemDelay = 1 + r.rng() * 2;
-          ev(r, 'box', car, { item: car.item, gold: !!bx.gold });
-        } else ev(r, 'boxEmpty', car, { gold: !!bx.gold });
+        car.item = rollItem(r.rng, car.place, r.cars.length, st.perk === 'luck', bx.gold);
+        car.itemN = ITEMS[car.item].n || 0;
+        car.rollT = ROLL_T; car.itemDelay = 1 + r.rng() * 2;
+        ev(r, 'box', car, { item: car.item, gold: !!bx.gold });
         var bonus = (st.perk === 'luck' ? 3 : 0) + (bx.gold ? CHEST_COINS : 0);
         if (bonus && !car.ai) { car.coins += bonus; ev(r, 'coin', car, { n: bonus }); }
       }
     }
+    car.boxBump = touching;
     // coins: the player's only
     if (!car.ai) {
       var cr = car.magnetT > 0 ? MAGNET_R : COIN_R;
@@ -1029,10 +1039,15 @@ var RB = (function () {
       }
     }
   }
+  // a rival's top speed on the straight before the rubber band: its world's speed, the track's factor and its skill
+  function aiPace(r, car) { return WORLDS[r.world].aiSpeed * (TRACKS[r.id].ai || 1) * PACE * car.skill; }
+  // a rival's average speed over a lap with no rubber band, as a share of aiPace: bends slow it, pads, boosts and
+  // items speed it up, and on balance it runs a little over (measured 1.03–1.08 on every track)
+  var AI_RUN = 1.04;
   // the rivals' top speed: their skill, slowed in sharp bends, and pulled toward the player (rubber band)
   function aiTop(r, car) {
-    var W = WORLDS[r.world], p = r.cars[0], g = r.g;
-    var top = W.aiSpeed * (TRACKS[r.id].ai || 1) * PACE * car.skill;
+    var p = r.cars[0], g = r.g;
+    var top = aiPace(r, car);
     if (!p.done) {
       var gap = car.prog - p.prog;
       top *= 1 + clamp(-gap * (gap > 0 ? 0.011 : 0.004), -0.25, 0.06);
@@ -1145,10 +1160,11 @@ var RB = (function () {
     var p = r.cars[0];
     if (!p.done) placeNews(r, p);
     if (p.done) {
-      // finish the field at its present pace so the result table is complete
+      // finish the field at its real pace so the result table is complete: once the player is home the rubber band
+      // lets go, and pads, boosts and items carry a rival a little past aiPace on average (AI_RUN, measured)
       r.cars.forEach(function (c) {
         if (c.done) return;
-        c.done = true; c.finishT = r.t + (r.laps * L - c.prog) / Math.max(1, WORLDS[r.world].aiSpeed * (TRACKS[r.id].ai || 1) * c.skill * 0.9);
+        c.done = true; c.finishT = r.t + (r.laps * L - c.prog) / Math.max(1, aiPace(r, c) * AI_RUN);
       });
       updateOrder(r);
       r.phase = 'done'; ev(r, 'raceOver', p, { place: p.place });
@@ -1165,14 +1181,25 @@ var RB = (function () {
     if (!s.best[id] || place < s.best[id]) s.best[id] = place;
     if (!s.bestT[id] || time < s.bestT[id]) s.bestT[id] = Math.round(time * 100) / 100;
   }
+  // progress: a top-PODIUM finish on a track opens the next one, and a podium on every track of a world opens the
+  // next world; 1st place earns the track its star (s.best holds the best place, so a save's old wins are stars)
+  var PODIUM = 3;
+  function podium(s, id) { return s.best[id] >= 1 && s.best[id] <= PODIUM; }
+  function hasStar(s, id) { return s.best[id] === 1; }
+  // [stars earned, tracks in the game]
+  function starCount(s) {
+    var n = 0, all = 0;
+    WORLDS.forEach(function (W) { W.tracks.forEach(function (t) { all++; if (hasStar(s, t)) n++; }); });
+    return [n, all];
+  }
   function worldUnlocked(s, w) {
     if (w === 0) return true;
     var prev = WORLDS[w - 1].tracks;
-    return prev.length > 0 && prev.every(function (t) { return s.best[t] === 1; });
+    return prev.length > 0 && prev.every(function (t) { return podium(s, t); });
   }
   function trackUnlocked(s, id) {
     var w = worldOf(id), list = WORLDS[w].tracks, i = list.indexOf(id);
-    return worldUnlocked(s, w) && (i === 0 || s.best[list[i - 1]] === 1);
+    return worldUnlocked(s, w) && (i === 0 || podium(s, list[i - 1]));
   }
   function finishRace(s, r) {
     var p = r.cars[0], place = p.place, W = WORLDS[r.world];
@@ -1192,14 +1219,14 @@ var RB = (function () {
     }
     s.coins += coins;
     for (var i = 0; i < 5; i++) s.parts[i] += parts[i];
-    var newBest = !s.bestT[r.id] || p.finishT < s.bestT[r.id];
+    var newBest = !s.bestT[r.id] || p.finishT < s.bestT[r.id], newStar = place === 1 && !hasStar(s, r.id);
     record(s, r.id, place, p.finishT);
-    var unlocked = [];
-    WORLDS[r.world].tracks.forEach(function (t, k) { if (!wasT[k] && trackUnlocked(s, t)) unlocked.push(TRACKS[t].name); });
-    WORLDS.forEach(function (w, k) { if (w.tracks.length && !wasW[k] && worldUnlocked(s, k)) unlocked.push(w.name); }); // a world with nothing to race is not news
+    var unlocked = [], next = null; // next: the track this finish opened (the results screen offers it)
+    WORLDS[r.world].tracks.forEach(function (t, k) { if (!wasT[k] && trackUnlocked(s, t)) { unlocked.push(TRACKS[t].name); next = next || t; } });
+    WORLDS.forEach(function (w, k) { if (w.tracks.length && !wasW[k] && worldUnlocked(s, k)) { unlocked.push(w.name); next = next || w.tracks[0]; } }); // a world with nothing to race is not news
     Object.keys(CARS).forEach(function (id) { if (!wasC[id] && carUnlocked(s, id)) unlocked.push(CARS[id].name + ' at the car lot'); });
     s.race = null;
-    return { place: place, coins: coins, trackCoins: p.coins, parts: parts, time: p.finishT, newBest: newBest, unlocked: unlocked, firstWin: firstWin, bonus: bonus };
+    return { place: place, coins: coins, trackCoins: p.coins, parts: parts, time: p.finishT, newBest: newBest, unlocked: unlocked, next: next, star: place === 1, newStar: newStar, firstWin: firstWin, bonus: bonus };
   }
   function canAfford(s, cost) {
     if (!cost || s.coins < cost.coins) return false;
@@ -1250,11 +1277,12 @@ var RB = (function () {
     pay(s, cost); s.cars[id].up[key]++;
     return true;
   }
-  function carUnlocked(s, id) { var u = CARS[id] && CARS[id].unlock; return !u || u.every(function (t) { return s.best[t] === 1; }); }
+  // a car opens by winning its tracks (their stars), not just a podium
+  function carUnlocked(s, id) { var u = CARS[id] && CARS[id].unlock; return !u || u.every(function (t) { return hasStar(s, t); }); }
   // what is left to win before a car opens, or null
   function carLockReason(s, id) {
     if (carUnlocked(s, id)) return null;
-    var left = CARS[id].unlock.filter(function (t) { return s.best[t] !== 1; }).map(function (t) { return TRACKS[t].name; });
+    var left = CARS[id].unlock.filter(function (t) { return !hasStar(s, t); }).map(function (t) { return TRACKS[t].name; });
     return 'Win ' + (left.length > 1 ? left.slice(0, -1).join(', ') + ' and ' + left[left.length - 1] : left[0]) + ' to open';
   }
   function buyCar(s, id) {
@@ -1430,7 +1458,7 @@ var RB = (function () {
     BRIDGE_CLEAR: BRIDGE_CLEAR, EDGE: EDGE, onBridge: onBridge,
     rng: rng, angDiff: angDiff, clamp: clamp, track: track, pointAt: pointAt, groundAt: groundAt, slopeAt: slopeAt, headingAt: headingAt, lookOpt: lookOpt,
     rollItem: rollItem, hazardAt: hazardAt, HAZ: HAZ, envOf: envOf, carStats: carStats, statsFor: statsFor, startRace: startRace, input: input, stepRace: stepRace,
-    surfaceSpeed: surfaceSpeed, hit: hit, botInput: botInput, finishRace: finishRace, trackUnlocked: trackUnlocked,
+    surfaceSpeed: surfaceSpeed, hit: hit, botInput: botInput, finishRace: finishRace, trackUnlocked: trackUnlocked, PODIUM: PODIUM, podium: podium, hasStar: hasStar, starCount: starCount,
     worldUnlocked: worldUnlocked, canAfford: canAfford, upgradeCost: upgradeCost, buyUpgrade: buyUpgrade, buyCar: buyCar,
     selectCar: selectCar, carUnlocked: carUnlocked, carLockReason: carLockReason, buyLook: buyLook, equip: equip, newState: newState, serialize: serialize, deserialize: deserialize,
     newHub: newHub, hubStep: hubStep, hubWalkTo: hubWalkTo, hubStation: hubStation, hubOpen: hubOpen, hubCell: hubCell,

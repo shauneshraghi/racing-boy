@@ -76,7 +76,7 @@
   // ---------- plaza HUD and panels ----------
   function updateHubHud() {
     $('hCoins').textContent = '🪙 ' + fmt(S.coins);
-    $('hParts').innerHTML = D.PARTS.map(function (p, i) { return S.parts[i] || i === 0 ? p.icon + ' ' + fmt(S.parts[i]) : ''; }).filter(Boolean).join(' &nbsp;');
+    $('hParts').innerHTML = D.PARTS.map(function (p, i) { return S.parts[i] || i === 0 ? '<span>' + p.icon + ' ' + fmt(S.parts[i]) + '</span>' : ''; }).filter(Boolean).join(' ');
   }
   var station = null, fromMenu = false, tab = { paint: 'paint' }, panelKey = '';
   var TITLES = { garage: '🔧 Garage', paint: '🎨 Paint shop', lot: '🚗 Car lot', track: '🏁 Races', menu: '☰ Menu', kid: '🧒 Your racer' };
@@ -250,19 +250,20 @@
       body.insertAdjacentHTML('beforeend', '<p class="note">Bought paint and parts can be used on any of your cars.</p>');
     } else if (station === 'track') {
       D.WORLDS.forEach(function (W, wi) {
-        var open = D.worldUnlocked(S, wi);
-        body.insertAdjacentHTML('beforeend', '<div class="world' + (open ? '' : ' locked') + '">' + (open ? '🌍 ' : '🔒 ') + W.name + (W.tracks.length ? '' : ' <small>· coming soon</small>') + '</div>');
+        var open = D.worldUnlocked(S, wi), stars = W.tracks.filter(function (t) { return D.hasStar(S, t); }).length;
+        body.insertAdjacentHTML('beforeend', '<div class="world' + (open ? '' : ' locked') + '">' + (open ? '🌍 ' : '🔒 ') + W.name + (W.tracks.length ? (open ? ' <small>⭐ ' + stars + '/' + W.tracks.length + '</small>' : '') : ' <small>· coming soon</small>') + '</div>');
         W.tracks.forEach(function (id) {
           var T = D.TRACKS[id], un = D.trackUnlocked(S, id), best = S.best[id];
           var row = document.createElement('div'); row.className = 'row';
-          row.innerHTML = '<div class="ico">' + (best === 1 ? '🏆' : un ? '🏁' : '🔒') + '</div><div class="grow"><h3>' + T.name + '</h3><p>' + T.laps + ' laps' +
-            (best ? ' · best place ' + ord(best) + ' · best time ' + fmtT(S.bestT[id]) : '') + (un ? '' : ' · win the track before to open') + '</p></div>';
+          var star = D.hasStar(S, id);
+          row.innerHTML = '<div class="ico">' + (un ? '🏁' : '🔒') + '</div><div class="grow"><h3>' + T.name + (un ? ' <span class="tstar' + (star ? '' : ' off') + '" title="' + (star ? 'Won!' : 'Win to earn the star') + '">' + (star ? '⭐' : '☆') + '</span>' : '') + '</h3><p>' + T.laps + ' laps' +
+            (best ? ' · best place ' + ord(best) + ' · best time ' + fmtT(S.bestT[id]) : '') + (un ? (star ? '' : ' · win to earn the ⭐') : ' · top 3 on the track before opens it') + '</p></div>';
           var b = document.createElement('button'); b.className = 'btn big'; b.textContent = 'Race!'; b.disabled = !un;
           b.onclick = function () { startRace(id); };
           row.appendChild(b); body.appendChild(row);
         });
       });
-      body.insertAdjacentHTML('beforeend', '<p class="note">Only a 1st place opens the next track. Every finish pays coins and parts.</p>');
+      body.insertAdjacentHTML('beforeend', '<p class="note">Finish in the top 3 to open the next track. Win 1st to earn its ⭐ star! Every finish pays coins and parts.</p>');
     } else if (station === 'kid') {
       kidCreator(body);
     } else if (station === 'menu') {
@@ -301,8 +302,8 @@
   function noKeys(inp) { inp.addEventListener('keydown', function (e) { e.stopPropagation(); }); return inp; }
   function saveName() { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; return 'racing-boy-save-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '.txt'; }
   function saveSummary(s) {
-    var won = Object.keys(s.best).filter(function (t) { return s.best[t] === 1; }).length;
-    return esc(D.kidName(s)) + ': ' + won + (won === 1 ? ' track' : ' tracks') + ' won, ' + s.owned.length + (s.owned.length === 1 ? ' car' : ' cars') + ', ' + fmt(s.coins) + ' coins';
+    var won = D.starCount(s)[0];
+    return esc(D.kidName(s)) + ': ' + won + (won === 1 ? ' star' : ' stars') + ' ⭐, ' + s.owned.length + (s.owned.length === 1 ? ' car' : ' cars') + ', ' + fmt(s.coins) + ' coins';
   }
   function backupRows(body) {
     var sec = el('div', 'xsec'); sec.id = 'backup'; body.appendChild(sec);
@@ -425,20 +426,18 @@
     $('hLap').textContent = 'Lap ' + Math.min(r.laps, Math.max(1, p.lap)) + '/' + r.laps;
     $('hTime').textContent = fmtT(r.t);
     $('hRaceCoins').textContent = '🪙 ' + p.coins;
+    // the held item shows once, in the big slot at the top: empty, rolling, then ready (it pops when the roulette
+    // stops). On a phone the USE button by the right thumb only lights up when there is something to use
+    var state = !p.item ? 'empty' : p.rollT > 0 ? 'rolling' : 'ready', many = p.item && p.itemN > 1;
     var bi = $('bItem');
-    bi.classList.toggle('empty', !p.item); bi.classList.toggle('rolling', !!p.item && p.rollT > 0); bi.classList.toggle('ready', !!p.item && p.rollT <= 0);
-    var many = p.item && p.itemN > 1 ? ' ×' + p.itemN : '';
-    if (p.item && p.rollT > 0) { var keys = D.ITEM_KEYS, k = keys[Math.floor(Date.now() / 90) % keys.length]; $('itemIcon').textContent = D.ITEMS[k].icon; $('itemName').textContent = '…'; }
-    else if (p.item) { $('itemIcon').textContent = D.ITEMS[p.item].icon; $('itemName').textContent = D.ITEMS[p.item].name + many; }
-    else { $('itemIcon').textContent = ''; $('itemName').textContent = 'no item'; }
-    // the big slot at the top: empty, rolling, then ready (it pops when the roulette stops)
-    var sl = $('itemSlot'), state = !p.item ? 'empty' : p.rollT > 0 ? 'rolling' : 'ready';
+    bi.classList.toggle('empty', state === 'empty'); bi.classList.toggle('rolling', state === 'rolling'); bi.classList.toggle('ready', state === 'ready');
+    var sl = $('itemSlot');
     if (sl.dataset.state !== state) {
       sl.className = state + (p.itemGold ? ' gold' : '');
       if (state === 'ready') { void sl.offsetWidth; sl.classList.add('got'); setTimeout(function () { sl.classList.remove('got'); }, 450); }
       sl.dataset.state = state;
     }
-    $('slotIcon').textContent = state === 'empty' ? '?' : state === 'rolling' ? $('itemIcon').textContent : D.ITEMS[p.item].icon;
+    $('slotIcon').textContent = state === 'empty' ? '?' : state === 'rolling' ? D.ITEMS[D.ITEM_KEYS[Math.floor(Date.now() / 90) % D.ITEM_KEYS.length]].icon : D.ITEMS[p.item].icon;
     var sn = $('slotN'); sn.textContent = many ? '×' + p.itemN : ''; sn.classList.toggle('on', !!many && state === 'ready');
     R.drawMinimap($('mini'), r);
   }
@@ -453,22 +452,36 @@
       '<table>' + rows + '</table>' +
       '<div class="pay">🪙 +' + res.coins + ' <small>(' + res.trackCoins + ' picked up)</small> &nbsp; ' + parts + (res.newBest ? '<br>⏱ New best time!' : '') + '</div>' +
       (res.bonus ? '<div class="unlock">⭐ First win bonus! 🪙 +' + res.bonus.coins + ' ' + res.bonus.parts.map(function (n, i) { return n ? D.PARTS[i].icon + ' +' + n : ''; }).filter(Boolean).join(' ') + '</div>' : '') +
+      starLine(res, r.id) +
       res.unlocked.map(function (u) { return '<div class="unlock">🔓 ' + u + ' is open!</div>'; }).join('') +
-      (res.place > 1 ? '<p class="note">Win 1st to open the next track. Upgrades in the 🔧 Garage help!</p>' : '') +
-      '<div class="btns"><button class="btn big" id="rHome">🔧 To the garage</button></div>';
+      (res.place > D.PODIUM && !D.podium(S, r.id) ? '<p class="note">So close! Finish in the top 3 to open the next track. Upgrades in the 🔧 Garage help!</p>' : '') +
+      '<div class="btns">' + (res.next ? '<button class="btn big go" id="rNext">🏁 Next track!<small>' + D.TRACKS[res.next].name + '</small></button>' : '') +
+      '<button class="btn big' + (res.next ? '' : ' go') + '" id="rAgain">🔁 Race again</button>' +
+      '<button class="btn big home" id="rHome">🔧 To the garage</button></div>';
     el.classList.add('show');
     $('rHome').onclick = toGarage;
+    $('rAgain').onclick = function () { startRace(r.id); };
+    if (res.next) $('rNext').onclick = function () { startRace(res.next); };
     if (res.unlocked.length) A.sfx('unlock');
     payT.forEach(clearTimeout); payT = [];
     var ticks = Math.min(10, Math.ceil(res.coins / 25)); // the payout counts up, then chimes
     for (var i = 0; i < ticks; i++) (function (n) { payT.push(setTimeout(function () { A.sfx('tick', n); }, 500 + n * 70)); })(i);
     payT.push(setTimeout(function () { A.sfx('payout'); }, 550 + ticks * 70));
   }
+  // the star line under the payout: a new star, a star already held, or what a star needs
+  function starLine(res, id) {
+    if (res.newStar) return '<div class="star">⭐ You earned the star for ' + D.TRACKS[id].name + '!</div>';
+    if (res.star) return '<div class="star">⭐ Another win! The star is yours.</div>';
+    if (D.hasStar(S, id)) return '';
+    return '<div class="star off">☆ Win to earn the star!</div>';
+  }
+  // Enter on the results screen: the first button (Next track!, else Race again)
+  function resultsEnter() { var b = $('rNext') || $('rAgain'); if (b) b.click(); }
   function goHome(at) {
     $('results').classList.remove('show'); $('pause').classList.remove('show'); payT.forEach(clearTimeout); payT = [];
     race = null; S.race = null; paused = false; hub = D.newHub(at); setMode('hub'); updateHubHud();
   }
-  // every race ends in the garage: the kid stands on its pad with the panel open
+  // To the garage from the results: the kid stands on its pad with the panel open
   function toGarage() { goHome('garage'); openStation('garage'); }
   function setPause(on) {
     if (mode !== 'race' || results) return;
@@ -492,7 +505,7 @@
     if (k === 'm' || k === 'M') { A.setMute(!A.isMuted()); return; }
     if (mode === 'race' && (k === 'h' || k === 'H')) { A.horn(S.cars[S.car].look.horn); return; }
     if (!$('splash').classList.contains('hide') && (k === 'Enter' || k === ' ')) { start(); e.preventDefault(); return; }
-    if (mode === 'race' && results && k === 'Enter') { toGarage(); return; }
+    if (mode === 'race' && results && k === 'Enter') { if (!e.repeat) resultsEnter(); e.preventDefault(); return; }
     if (mode === 'race' && ['ArrowUp', 'w', 'W', 'x', 'X', 'e', 'E', 'Enter'].indexOf(k) >= 0 && !e.repeat) itemTap = true;
     keys[k.length === 1 ? k.toLowerCase() : k] = true;
     if (k.indexOf('Arrow') === 0 || k === ' ') e.preventDefault();

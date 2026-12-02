@@ -19,6 +19,13 @@ button { font:inherit; }
 .hud .sp { flex:1; pointer-events:none; }
 .chip { background:#241c33dd; border-radius:14px; padding:4px 12px; white-space:nowrap; font-size:19px; font-weight:600; line-height:1.3; }
 .chip.coins { color:var(--gold); }
+/* the plaza's parts chip wraps between tiers (and the chips shrink) rather than run off a phone's edge */
+#hubHud { flex-wrap:nowrap; }
+#hParts { white-space:normal; min-width:0; flex:0 1 auto; display:flex; flex-wrap:wrap; column-gap:10px; }
+#hParts span { white-space:nowrap; }
+#hCoins { flex:0 0 auto; }
+#bMenu { flex:0 0 auto; }
+@media (max-width: 600px) { #hubHud .chip { font-size:16px; padding:4px 9px; } #hubHud { gap:6px; } }
 #bMenu, #bPause { font-weight:700; font-size:30px; line-height:1; width:54px; height:50px; padding:0; border:none; border-radius:14px; cursor:pointer; color:#3a1d00; background:linear-gradient(#ffe066,#ffb547); box-shadow:0 3px 0 #7a3b10; }
 #bPause { width:48px; height:46px; font-size:24px; background:#241c33dd; color:var(--ink); box-shadow:none; }
 #hubHint { position:absolute; left:50%; bottom:calc(14px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:2; background:#000a; border-radius:12px; padding:8px 14px; font-size:16px; text-align:center; width:max-content; max-width:92%; display:none; pointer-events:none; }
@@ -61,12 +68,12 @@ button { font:inherit; }
 #bDrift small { font-size:12px; font-weight:500; opacity:.85; }
 #bDrift.held { background:#ffb547; color:#3a1d00; }
 #raceCtl .right { flex-direction:column; align-items:flex-end; }
-#bItem { width:86px; height:86px; border-radius:50%; border:3px solid var(--gold); background:#241c33c8; color:var(--ink); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0; box-shadow:0 4px 0 #0008; }
-#bItem #itemIcon { font-size:36px; line-height:1; min-height:36px; }
-#bItem small { font-size:11px; max-width:80px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#bItem.empty { opacity:.5; border-color:#8884; }
-#bItem.rolling #itemIcon { animation:roll .12s steps(2) infinite; }
-#bItem.ready { animation:ready 0.8s ease-in-out infinite; }
+/* the item shows only in the top slot; on a phone a USE button sits by the right thumb and lights up when the slot
+   holds something (keys and the slot itself do the job with a mouse, so the button goes there) */
+#bItem { display:none; width:86px; height:86px; border-radius:50%; border:3px solid var(--gold); background:#241c33c8; color:var(--ink); align-items:center; justify-content:center; padding:0; box-shadow:0 4px 0 #0008; font-size:24px; font-weight:700; letter-spacing:1px; }
+@media (pointer: coarse) { #bItem { display:flex; } }
+#bItem.empty, #bItem.rolling { opacity:.4; border-color:#8884; border-style:dashed; color:#fff9; }
+#bItem.ready { background:radial-gradient(circle at 50% 40%, #fff3c4, #ffb547 70%, #c96a10); color:#3a1d00; animation:ready 0.8s ease-in-out infinite; }
 @keyframes roll { 50% { transform:translateY(-4px) scale(.9); } }
 @keyframes ready { 50% { box-shadow:0 0 0 4px #ffd23f88, 0 0 18px 6px #ffd23f88; } }
 #stick { position:absolute; z-index:2; display:none; width:130px; height:130px; transform:translate(-50%,-50%); border-radius:50%; background:radial-gradient(#ffffff14 0 40%, #1a1328a0 41%); border:2px solid #8fb8ff88; pointer-events:none; }
@@ -85,8 +92,11 @@ button { font:inherit; }
 #count.show { display:block; animation:pop .9s ease-out; }
 #count.go { color:var(--good); text-shadow:0 6px 0 #1f6a33, 0 0 30px #000; }
 @keyframes pop { from { transform:translate(-50%,-50%) scale(1.8); opacity:0; } 30% { opacity:1; transform:translate(-50%,-50%) scale(1); } }
-#banner { position:absolute; left:50%; top:24%; transform:translate(-50%,-50%); z-index:4; font-size:44px; font-weight:700; color:var(--gold); text-shadow:0 4px 0 #7a3b10, 0 0 20px #000; pointer-events:none; display:none; white-space:nowrap; }
-#banner.show { display:block; animation:pop 1.6s ease-out; }
+/* banners sit under the item slot and its key label (slot top 8 + 96 + label, and room for its pulse), never over them */
+#banner { position:absolute; left:50%; top:calc(172px + env(safe-area-inset-top)); transform:translate(-50%,0); z-index:4; font-size:clamp(30px, 7vw, 44px); max-width:94%; text-align:center; font-weight:700; color:var(--gold); text-shadow:0 4px 0 #7a3b10, 0 0 20px #000; pointer-events:none; display:none; white-space:nowrap; }
+#banner.show { display:block; animation:popB 2s ease-out forwards; }
+@keyframes popB { from { transform:translate(-50%,0) scale(1.8); opacity:0; } 20% { opacity:1; transform:translate(-50%,0) scale(1); } 80% { opacity:1; transform:translate(-50%,0) scale(1); } to { opacity:0; transform:translate(-50%,0) scale(1); } }
+@media (max-width: 600px) { #banner { top:calc(256px + env(safe-area-inset-top)); } }
 #toast { position:absolute; left:50%; top:calc(70px + env(safe-area-inset-top)); transform:translateX(-50%); display:flex; flex-direction:column; gap:6px; align-items:center; pointer-events:none; z-index:6; width:92%; }
 .toast { background:#000c; border:2px solid var(--gold); border-radius:12px; padding:10px 16px; font-size:20px; font-weight:500; text-align:center; animation:tin .25s ease-out; }
 @keyframes tin { from { transform:scale(.6); opacity:0; } }
@@ -147,7 +157,18 @@ button { font:inherit; }
 #results tr.me td { color:var(--gold); font-weight:700; }
 #results .pay { font-size:18px; background:var(--panel2); border-radius:12px; padding:8px; }
 #results .unlock { color:var(--good); font-weight:700; font-size:18px; }
-#results .btns { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+#results .btns { display:flex; flex-direction:column; gap:10px; align-items:stretch; margin-top:4px; }
+#results .btns .btn { display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.15; }
+#results .btns .btn small { font-size:15px; font-weight:600; opacity:.8; }
+#results .btn.home { background:var(--panel2); color:var(--ink); box-shadow:0 4px 0 #0008; font-size:21px; }
+@media (min-aspect-ratio: 1/1) { #results { width:min(94%, 560px); } #results .btns { flex-direction:row; } #results .btns .btn { flex:1 1 0; padding:12px 8px; font-size:21px; } }
+/* the buttons stay in view while the rest scrolls; short landscape phones get a tighter table */
+#results .btns { position:sticky; bottom:-18px; background:var(--panel); padding:6px 0 4px; }
+@media (max-height: 500px) { #results { gap:6px; padding-top:10px; } #results h2 { font-size:24px; } #results .place { font-size:40px; } #results table { font-size:14px; } #results td { padding:1px 6px; } #results .pay, #results .star, #results .unlock { font-size:16px; } }
+#results .star { font-size:20px; font-weight:700; color:var(--gold); }
+#results .star.off { color:var(--muted); font-weight:600; }
+.tstar { font-size:.9em; }
+.tstar.off { opacity:.5; }
 
 #splash { position:absolute; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:20px; text-align:center; background:radial-gradient(ellipse at 50% 35%, #3f8f4a, #14361c 70%); }
 #splash h1 { margin:0; font-size:clamp(48px, 12vw, 88px); color:var(--gold); text-shadow:0 6px 0 #7a3b10, 0 0 30px #000a; letter-spacing:1px; }

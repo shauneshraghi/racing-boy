@@ -327,15 +327,17 @@ test('coins on the track are picked up and paid with the place money', () => {
   assert.ok(res.parts[0] > 0, 'world 1 pays bolts');
 });
 
-test('only a win unlocks the next track; winning all three opens world 2', () => {
+test('a top-3 finish unlocks the next track; a podium on all three opens world 2', () => {
   const s = R.newState(1);
   assert.ok(R.trackUnlocked(s, W1[0])); assert.ok(!R.trackUnlocked(s, W1[1]));
-  R._record(s, W1[0], 2, 150); assert.ok(!R.trackUnlocked(s, W1[1]));
-  R._record(s, W1[0], 1, 140); assert.ok(R.trackUnlocked(s, W1[1]));
+  R._record(s, W1[0], 4, 150); assert.ok(!R.trackUnlocked(s, W1[1]));
+  R._record(s, W1[0], 3, 145); assert.ok(R.trackUnlocked(s, W1[1]));
+  R._record(s, W1[0], 1, 140);
   assert.ok(!R.worldUnlocked(s, 1));
-  R._record(s, W1[1], 1, 140); R._record(s, W1[2], 1, 140);
+  R._record(s, W1[1], 2, 140); R._record(s, W1[2], 3, 140);
   assert.ok(R.worldUnlocked(s, 1));
   assert.equal(s.best[W1[0]], 1, 'best place kept');
+  R._record(s, W1[0], 5, 160); assert.equal(s.best[W1[0]], 1, 'a worse place never replaces it');
 });
 
 test('cars: six starter cars plus faster ones to unlock, one owned at start, buy with coins and parts', () => {
@@ -564,7 +566,7 @@ test('the drift button never brakes: a hop without steering is only a hop', () =
   assert.ok(Math.abs(a.cars[0].v - b.cars[0].v) < 1e-9, a.cars[0].v + ' vs ' + b.cars[0].v);
 });
 
-test('a drift keeps its direction while held and turns no harder than plain driving', () => {
+test('a drift keeps its direction through short counter-steers and turns no harder than plain driving', () => {
   const { r } = freshRace(W1[0]);
   r.phase = 'race';
   const p = r.cars[0]; p.v = 10;
@@ -607,9 +609,32 @@ test('a stock-car drift arc fits the world-1 bends: wide against, about a bend n
     return v / ((p.h - h0) * 60);
   };
   const wide = radius(-1), neutral = radius(0), tight = radius(1);
-  assert.ok(wide >= 60, 'against ' + wide);
-  assert.ok(neutral >= 15 && neutral <= 21, 'neutral ' + neutral);
-  assert.ok(tight <= 11, 'into ' + tight);
+  assert.ok(wide >= 500, 'against ' + wide); // full counter-steer holds a straight line
+  assert.ok(neutral >= 20 && neutral <= 25, 'neutral ' + neutral);
+  assert.ok(tight >= 10 && tight <= 12.5, 'into ' + tight);
+});
+
+test('holding full counter-steer flips a drift and keeps its charge; pulses do not', () => {
+  const { r, p, keep } = startDrift();
+  for (let i = 0; i < 60; i++) { keep(); R.input(r, { steer: 1, drift: true }); R.stepRace(r, 1 / 60); }
+  // pulsing the key against the drift (0.5 s on, 0.1 s off) never flips it
+  for (let k = 0; k < 4; k++) {
+    for (let i = 0; i < 30; i++) { keep(); R.input(r, { steer: -1, drift: true }); R.stepRace(r, 1 / 60); assert.equal(p.driftDir, 1); }
+    for (let i = 0; i < 6; i++) { keep(); R.input(r, { steer: 0, drift: true }); R.stepRace(r, 1 / 60); assert.equal(p.driftDir, 1); }
+  }
+  // holding it for 0.7 s flips the drift; the charge carries over and the drift sound plays again
+  const c0 = p.drift; r.events.length = 0;
+  let n = 0;
+  while (p.driftDir === 1 && n < 120) { keep(); R.input(r, { steer: -1, drift: true }); R.stepRace(r, 1 / 60); n++; }
+  assert.equal(p.driftDir, -1);
+  assert.ok(n >= 40 && n <= 44, 'flipped after ' + n + ' steps');
+  assert.ok(p.drift >= c0, 'charge ' + p.drift + ' kept from ' + c0);
+  assert.ok(r.events.some(e => e.type === 'drift' && e.car === 0), 'drift event on the flip');
+  assert.ok(!r.events.some(e => e.type === 'boost'), 'no boost paid on the flip');
+  // the same stick is now into the new drift: it turns left
+  for (let i = 0; i < 30; i++) { keep(); R.input(r, { steer: -1, drift: true }); R.stepRace(r, 1 / 60); }
+  const h0 = p.h; keep(); R.input(r, { steer: -1, drift: true }); R.stepRace(r, 1 / 60);
+  assert.ok(p.h < h0, 'turns with the new drift');
 });
 
 // start a right-hand drift on the start straight; keep() holds the car in place at a fixed speed, clear of the walls.
@@ -888,4 +913,58 @@ test('the triple turbo boosts three times before it is used up', () => {
     assert.equal(p.itemN, k - 1);
   }
   assert.ok(R.ITEMS.turbo3 && R.ITEM_KEYS.includes('turbo3'));
+});
+
+test('places start from the grid order (the player starts 2nd), and the countdown shows it', () => {
+  const { r } = freshRace(W1[0]);
+  assert.equal(r.cars[0].place, 2, 'player on the 2nd grid slot');
+  assert.deepEqual([...r.cars.map(c => c.place)].sort(), [1, 2, 3, 4, 5, 6]);
+  // the place each car starts in is the order of the grid along the road
+  const byProg = r.cars.slice().sort((a, b) => b.prog - a.prog).map(c => c.i);
+  assert.deepEqual([...byProg], [...r.cars.slice().sort((a, b) => a.place - b.place).map(c => c.i)]);
+  while (r.phase === 'count') { R.stepRace(r, 1 / 60); assert.equal(r.cars[0].place, 2, 'still 2nd in the countdown'); }
+});
+
+test('a crate is only used up when a car takes an item from it; a full-handed car leaves it (and a chest) for others', () => {
+  for (const gold of [false, true]) {
+    const { r } = freshRace(W1[0]);
+    r.phase = 'race'; r.cars.length = 1;
+    const p = r.cars[0], bi = r.g.boxes.findIndex(b => !!b.gold === gold), b = r.g.boxes[bi];
+    p.item = 'shield'; p.rollT = 0; p.itemDelay = 99; p.coins = 0;
+    R._place(r, p, b.s - 1.5, b.off); p.v = 8;
+    for (let i = 0; i < 30; i++) { R.input(r, { aim: R.headingAt(r.g, p.s) }); R.stepRace(r, 1 / 60); }
+    const name = gold ? 'chest' : 'crate';
+    assert.equal(r.boxes[bi].t, 0, name + ' still there');
+    assert.equal(p.item, 'shield', name + ': kept its item');
+    assert.equal(p.coins, 0, name + ': no chest coins without taking it');
+    assert.equal(r.events.filter(e => e.type === 'boxEmpty').length, 1, name + ': one bump sound for the pass, not one a frame');
+    // empty-handed, the same crate gives an item and goes
+    p.item = null; p.itemN = 0;
+    R._place(r, p, b.s - 1.5, b.off); p.v = 8;
+    for (let i = 0; i < 30; i++) { R.input(r, { aim: R.headingAt(r.g, p.s) }); R.stepRace(r, 1 / 60); }
+    assert.ok(p.item && r.boxes[bi].t > 0, name + ' taken');
+  }
+});
+
+test('when the player finishes, the rest of the field is finished at its real pace', () => {
+  // the estimate the race gives each rival against the time it really takes to drive on
+  for (const id of [W1[0], R.WORLDS[2].tracks[0], R.WORLDS[4].tracks[2]]) {
+    const run = () => {
+      const s = R.newState(5), r = R.startRace(s, id), p = r.cars[0];
+      while (r.t < 30) { R.input(r, R.botInput(r, p, 'clean')); R.stepRace(r, 1 / 60); }
+      return r;
+    };
+    const a = run(), L = a.g.L;
+    a.cars[0].prog = a.laps * L + 0.01; R.stepRace(a, 1 / 60); // the player crosses the line
+    assert.equal(a.phase, 'done');
+    // the same race with the rivals driving on to the line
+    const b = run();
+    b.phase = 'done'; b.cars.forEach(c => { c.done = true; });
+    const fin = {}; let t = b.t;
+    while (t < 900 && Object.keys(fin).length < 5) { R.stepRace(b, 1 / 60); t += 1 / 60; b.cars.forEach(c => { if (c.i && !fin[c.i] && c.prog >= b.laps * L) fin[c.i] = t; }); }
+    for (const c of a.cars.slice(1)) {
+      const est = c.finishT - a.t, real = fin[c.i] - b.t;
+      assert.ok(Math.abs(est / real - 1) < 0.08, `${id} rival ${c.i}: estimated ${est.toFixed(1)} s to go, really ${real.toFixed(1)}`);
+    }
+  }
 });
