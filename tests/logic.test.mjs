@@ -968,3 +968,48 @@ test('when the player finishes, the rest of the field is finished at its real pa
     }
   }
 });
+
+// steering help: a race with the stick let go, or swung at random, for each level; seconds off the road and finish
+function assistRun(trackId, assist, mode) {
+  const s = R.newState(3); assert.ok(R.setAssist(s, assist));
+  const r = R.startRace(s, trackId), p = r.cars[0];
+  let off = 0;
+  while (!p.done && r.t < 400) {
+    const w = Math.sin(r.t * 0.7);
+    R.input(r, mode === 'idle' ? {} : { steer: w > 0.3 ? 1 : w < -0.3 ? -1 : 0, ease: true });
+    R.stepRace(r, 1 / 20);
+    if (r.phase === 'race' && Math.abs(p.d || 0) > r.g.hw) off += 1 / 20;
+  }
+  return { done: p.done, off, place: p.place };
+}
+test('steering help: Off leaves the road with no steering; Helper and Auto finish world 1 on the road, idle or swinging the stick', () => {
+  assert.equal(R.ASSIST.length, 3);
+  assert.ok(assistRun('meadow', 0, 'idle').off > 60, 'no help, no steering: off the road');
+  for (const id of W1) for (const a of [1, 2]) for (const mode of ['idle', 'wiggle']) {
+    const o = assistRun(id, a, mode);
+    assert.ok(o.done, `${id} ${R.ASSIST[a]} ${mode} finishes`);
+    assert.ok(o.off < 3, `${id} ${R.ASSIST[a]} ${mode}: ${o.off.toFixed(1)} s off the road`);
+  }
+});
+test('steering help: Auto moves across the road with the stick; the setting saves and rivals never get it', () => {
+  const s = R.newState(3); R.setAssist(s, 2);
+  const r = R.startRace(s, 'meadow'), p = r.cars[0];
+  while (r.phase !== 'race') R.stepRace(r, 1 / 20);
+  while (r.t < 8) { R.input(r, {}); R.stepRace(r, 1 / 20); }
+  const d0 = p.d;
+  assert.ok(d0 > 1, 'it keeps the lane it started in (the grid slot on the right) ' + d0.toFixed(2));
+  for (let i = 0; i < 40; i++) { R.input(r, { steer: -1, ease: true }); R.stepRace(r, 1 / 20); }
+  assert.ok(d0 - p.d > 3, 'held left for 2 s crosses the road ' + (d0 - p.d).toFixed(2));
+  assert.ok(Math.abs(p.d) < r.g.hw - 1, 'but stays off the edge');
+  assert.ok(r.cars.slice(1).every(c => !c.assist));
+  assert.equal(R.deserialize(R.serialize(s)).assist, 2);
+  assert.equal(R.deserialize(R.serialize(R.newState(1))).assist, 0);
+  assert.equal(R.setAssist(s, 3), false); assert.equal(R.setAssist(s, 1.5), false); assert.equal(s.assist, 2);
+});
+test('steering help: Helper still lets a player race (the sloppy bot wins world 1 with it on)', () => {
+  for (const id of W1) {
+    const s = R.newState(3); R.setAssist(s, 1);
+    const r = R.startRace(s, id); drive(r, 'sloppy');
+    assert.equal(r.cars[0].place, 1, id);
+  }
+});

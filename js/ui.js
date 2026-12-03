@@ -274,6 +274,11 @@
       var m = document.createElement('button'); m.className = 'btn'; m.style.cssText = 'width:100%;margin-bottom:8px';
       m.textContent = A.isMuted() ? '🔇 Sound off' : '🔊 Sound on'; m.onclick = function () { A.setMute(!A.isMuted()); renderPanel(); }; body.appendChild(m);
       volumeRows(body);
+      // steering help (D.ASSIST): tap to cycle Off, Helper, Auto
+      var ah = document.createElement('button'); ah.className = 'btn'; ah.style.cssText = 'width:100%;margin-bottom:4px';
+      ah.textContent = '🛞 Steering help: ' + D.ASSIST[S.assist || 0];
+      ah.onclick = function () { D.setAssist(S, ((S.assist || 0) + 1) % D.ASSIST.length); save(); renderPanel(); }; body.appendChild(ah);
+      body.insertAdjacentHTML('beforeend', '<p class="note">' + ['Off: you steer the car yourself.', 'Helper: the car follows the road when you let go, and keeps you on it when you steer.', 'Auto: the car steers itself round every bend. Steer to move across the road.'][S.assist || 0] + '</p>');
       body.insertAdjacentHTML('beforeend', '<p class="note">Keys: ← → steer · ↓ or Space hop and drift, and trick in the air · ↑ or X use item · H horn · Esc pause. On a phone, put a thumb on the left half of the screen and slide it left or right to steer; press anywhere on the right half to hop, and keep holding while steering to drift; let go for a boost (blue, then orange, then pink sparks).</p>');
       backupRows(body);
       appRows(body);
